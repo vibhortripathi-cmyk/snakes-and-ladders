@@ -268,6 +268,27 @@
         </div>
       </div>
 
+      <!-- Saved Board Designs Controls -->
+      <div class="bg-slate-800/80 rounded-lg p-1.5 border border-slate-700 shadow flex flex-col gap-1">
+        <div class="flex items-center gap-1">
+          <input id="boardNameInput" type="text" maxlength="24" placeholder="Board name (optional)" class="flex-1 min-w-0 bg-slate-950/80 border border-slate-700 rounded px-1.5 py-0.5 text-[9px] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
+          <button id="saveBoardBtn" type="button" class="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] font-semibold shrink-0 transition">
+            💾 Save
+          </button>
+        </div>
+        <div class="flex items-center gap-1">
+          <select id="savedBoardsSelect" class="flex-1 min-w-0 bg-slate-950/80 border border-slate-700 rounded px-1.5 py-0.5 text-[9px] text-slate-200 focus:outline-none focus:border-indigo-400">
+            <option value="">-- Saved Boards --</option>
+          </select>
+          <button id="loadBoardBtn" type="button" class="px-1.5 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[9px] font-semibold shrink-0 transition">
+            Load
+          </button>
+          <button id="deleteBoardBtn" type="button" class="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-rose-700 text-slate-200 text-[9px] font-semibold shrink-0 transition">
+            ✕
+          </button>
+        </div>
+      </div>
+
       <!-- Event Log -->
       <div class="bg-slate-800/80 rounded-lg p-1.5 border border-slate-700 shadow flex flex-col min-h-0">
         <div class="flex items-center justify-between mb-0.5">
@@ -277,7 +298,7 @@
             <span id="totalRolls" class="opacity-75">· 0 Rolls</span>
           </div>
         </div>
-        <div id="logContainer" class="bg-slate-950/80 rounded p-1.5 h-12 sm:h-16 overflow-y-auto space-y-0.5 text-[9px] font-mono border border-slate-900">
+        <div id="logContainer" class="bg-slate-950/80 rounded p-1.5 h-10 sm:h-12 overflow-y-auto space-y-0.5 text-[9px] font-mono border border-slate-900">
           <div class="text-slate-500 italic">Game ready. Player 1, roll the dice!</div>
         </div>
       </div>
@@ -383,6 +404,38 @@
       return 6;
     }
 
+    // Storage Keys for Saved & Active Board Designs
+    const SAVED_BOARDS_KEY = 'dsl_saved_boards_v1';
+    const ACTIVE_BOARD_KEY = 'dsl_active_board_v1';
+
+    function randInt(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    function shuffleList(items) {
+      const copy = [...items];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function sanitizeBoardMap(rawMap, isLadder) {
+      const cleaned = {};
+      if (!rawMap || typeof rawMap !== 'object') return cleaned;
+      Object.entries(rawMap).forEach(([k, v]) => {
+        const start = Number(k);
+        const end = Number(v);
+        if (!Number.isInteger(start) || !Number.isInteger(end)) return;
+        if (start < 2 || start > 99 || end < 1 || end > 99 || start === end) return;
+        if (isLadder && end <= start) return;
+        if (!isLadder && end >= start) return;
+        cleaned[start] = end;
+      });
+      return cleaned;
+    }
+
     // Game State
     const MAX_BONUS_ROLLS = 2;
     let gameMode = 'pvp';
@@ -426,6 +479,12 @@
     const turnCounter = document.getElementById('turnCounter');
     const totalRollsEl = document.getElementById('totalRolls');
 
+    const boardNameInput = document.getElementById('boardNameInput');
+    const saveBoardBtn = document.getElementById('saveBoardBtn');
+    const savedBoardsSelect = document.getElementById('savedBoardsSelect');
+    const loadBoardBtn = document.getElementById('loadBoardBtn');
+    const deleteBoardBtn = document.getElementById('deleteBoardBtn');
+
     const modePvpBtn = document.getElementById('modePvpBtn');
     const modeAiBtn = document.getElementById('modeAiBtn');
     const turnBanner = document.getElementById('turnBanner');
@@ -448,6 +507,106 @@
     const victoryTitle = document.getElementById('victoryTitle');
     const victoryMessage = document.getElementById('victoryMessage');
     const modalPlayAgainBtn = document.getElementById('modalPlayAgainBtn');
+
+    function persistActiveBoard() {
+      try {
+        localStorage.setItem(ACTIVE_BOARD_KEY, JSON.stringify({ ladders, snakes }));
+      } catch (e) {}
+    }
+
+    function restoreActiveBoard() {
+      try {
+        const raw = localStorage.getItem(ACTIVE_BOARD_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        const restoredLadders = sanitizeBoardMap(parsed?.ladders, true);
+        const restoredSnakes = sanitizeBoardMap(parsed?.snakes, false);
+        if (Object.keys(restoredLadders).length > 0 && Object.keys(restoredSnakes).length > 0) {
+          ladders = restoredLadders;
+          snakes = restoredSnakes;
+        }
+      } catch (e) {}
+    }
+
+    function getSavedBoards() {
+      try {
+        const raw = localStorage.getItem(SAVED_BOARDS_KEY);
+        const list = raw ? JSON.parse(raw) : [];
+        return Array.isArray(list) ? list : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function writeSavedBoards(list) {
+      try {
+        localStorage.setItem(SAVED_BOARDS_KEY, JSON.stringify(list));
+      } catch (e) {}
+    }
+
+    function refreshSavedBoardsDropdown(selectedId = '') {
+      const boards = getSavedBoards();
+      savedBoardsSelect.innerHTML = '<option value="">-- Saved Boards --</option>';
+      boards.forEach((entry) => {
+        const opt = document.createElement('option');
+        opt.value = entry.id;
+        const sCount = Object.keys(entry.snakes || {}).length;
+        const lCount = Object.keys(entry.ladders || {}).length;
+        opt.textContent = `${entry.name} (${sCount}S/${lCount}L)`;
+        if (entry.id === selectedId) opt.selected = true;
+        savedBoardsSelect.appendChild(opt);
+      });
+    }
+
+    function handleSaveBoard() {
+      const boards = getSavedBoards();
+      const customName = (boardNameInput?.value || '').trim();
+      const entry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: customName || `Board ${boards.length + 1}`,
+        snakes: { ...snakes },
+        ladders: { ...ladders }
+      };
+      const updated = [entry, ...boards].slice(0, 25);
+      writeSavedBoards(updated);
+      if (boardNameInput) boardNameInput.value = '';
+      refreshSavedBoardsDropdown(entry.id);
+      addLog(`💾 Saved board "${entry.name}".`, 'ladder');
+      showActionToast('ladder', `💾 Saved "${entry.name}"!`);
+    }
+
+    function handleLoadSavedBoard() {
+      const chosenId = savedBoardsSelect?.value;
+      if (!chosenId) return;
+      const boards = getSavedBoards();
+      const chosen = boards.find((b) => b.id === chosenId);
+      if (!chosen) return;
+
+      const nextLadders = sanitizeBoardMap(chosen.ladders, true);
+      const nextSnakes = sanitizeBoardMap(chosen.snakes, false);
+      if (Object.keys(nextLadders).length === 0 || Object.keys(nextSnakes).length === 0) return;
+
+      ladders = nextLadders;
+      snakes = nextSnakes;
+      persistActiveBoard();
+      renderBoard();
+      resetGame();
+      addLog(`📂 Loaded saved board "${chosen.name}".`, 'ladder');
+      showActionToast('ladder', `📂 Loaded "${chosen.name}"!`);
+    }
+
+    function handleDeleteSavedBoard() {
+      const chosenId = savedBoardsSelect?.value;
+      if (!chosenId) return;
+      const boards = getSavedBoards();
+      const target = boards.find((b) => b.id === chosenId);
+      const updated = boards.filter((b) => b.id !== chosenId);
+      writeSavedBoards(updated);
+      refreshSavedBoardsDropdown();
+      if (target) {
+        addLog(`🗑️ Deleted saved board "${target.name}".`);
+      }
+    }
 
     function getCellSvgCoords(cellNum) {
       const idx = cellNum - 1;
@@ -904,7 +1063,6 @@
         addLog(`${activeP.name} rolled ${rollValue}. Overshot 100!`);
       } else {
         addLog(`${activeP.name} rolled ${rollValue}. Moved to ${targetPos}.`);
-        // Slower tile-by-tile movement (185ms per tile)
         while (activeP.pos < targetPos) {
           activeP.pos++;
           playStepSound(currentTurn);
@@ -1004,34 +1162,93 @@
       resetGame();
     }
 
+    /**
+     * Generates a board where:
+     * - At most 1 snake starts in tiles 90..99 (preferring 96..99, dropping into 1..20)
+     * - Snakes and ladders are spread across lower, middle, and upper board zones
+     */
     function randomizeBoard() {
+      const targetSnakeCount = 7;
+      const targetLadderCount = 7;
       const newLadders = {};
       const newSnakes = {};
       const usedTiles = new Set([1, 100]);
 
-      while (Object.keys(newLadders).length < 6) {
-        const bottom = Math.floor(Math.random() * 75) + 3;
-        const top = bottom + Math.floor(Math.random() * 20) + 8;
-        if (top < 100 && !usedTiles.has(bottom) && !usedTiles.has(top)) {
-          newLadders[bottom] = top;
-          usedTiles.add(bottom);
-          usedTiles.add(top);
+      const isFree = (tile) => tile >= 2 && tile <= 99 && !usedTiles.has(tile);
+      const claimPair = (a, b) => {
+        usedTiles.add(a);
+        usedTiles.add(b);
+      };
+
+      // 1. At most 1 snake in 90..99 (prefer 96..99), dropping into 1..20
+      const preferredTopHeads = shuffleList([96, 97, 98, 99]);
+      const fallbackTopHeads = shuffleList([90, 91, 92, 93, 94, 95]);
+      const topSnakeHead = [...preferredTopHeads, ...fallbackTopHeads].find(isFree);
+
+      if (topSnakeHead !== undefined && Object.keys(newSnakes).length < targetSnakeCount) {
+        const dropTargets = shuffleList(
+          Array.from({ length: 20 }, (_, i) => i + 1).filter(isFree)
+        );
+        if (dropTargets.length > 0) {
+          const dropTail = dropTargets[0];
+          newSnakes[topSnakeHead] = dropTail;
+          claimPair(topSnakeHead, dropTail);
         }
       }
 
-      while (Object.keys(newSnakes).length < 6) {
-        const head = Math.floor(Math.random() * 75) + 24;
-        const tail = head - Math.floor(Math.random() * 20) - 8;
-        if (tail > 1 && !usedTiles.has(head) && !usedTiles.has(tail)) {
+      // 2. Spread remaining snakes (< 90) across lower, middle, and upper-mid bands
+      const snakeBands = [
+        [22, 42],
+        [43, 66],
+        [67, 89],
+        [18, 55]
+      ];
+      let sBandIdx = 0;
+      let guard = 0;
+
+      while (Object.keys(newSnakes).length < targetSnakeCount && guard < 400) {
+        guard++;
+        const [minH, maxH] = snakeBands[sBandIdx % snakeBands.length];
+        sBandIdx++;
+
+        const head = randInt(minH, maxH);
+        if (!isFree(head)) continue;
+
+        const maxTail = Math.max(1, head - 10);
+        const tail = randInt(1, maxTail);
+        if (tail < head && isFree(tail)) {
           newSnakes[head] = tail;
-          usedTiles.add(head);
-          usedTiles.add(tail);
+          claimPair(head, tail);
+        }
+      }
+
+      // 3. Spread ladders across lower, middle, and upper board tiles
+      const ladderBands = [
+        [2, 16, 22, 40],
+        [17, 34, 41, 60],
+        [35, 55, 61, 80],
+        [56, 75, 81, 96]
+      ];
+      let lBandIdx = 0;
+      guard = 0;
+
+      while (Object.keys(newLadders).length < targetLadderCount && guard < 400) {
+        guard++;
+        const [fromMin, fromMax, toMin, toMax] = ladderBands[lBandIdx % ladderBands.length];
+        lBandIdx++;
+
+        const bottom = randInt(fromMin, fromMax);
+        const top = randInt(toMin, toMax);
+        if (top > bottom + 8 && isFree(bottom) && isFree(top)) {
+          newLadders[bottom] = top;
+          claimPair(bottom, top);
         }
       }
 
       ladders = newLadders;
       snakes = newSnakes;
-      addLog('✨ Board updated with new snakes & ladders!', 'ladder');
+      persistActiveBoard();
+      addLog('✨ Board swapped with spread snakes & ladders (max 1 in 90–100)!', 'ladder');
       renderBoard();
       resetGame();
     }
@@ -1042,6 +1259,10 @@
     randomizeBtn.addEventListener('click', randomizeBoard);
     modalPlayAgainBtn.addEventListener('click', resetGame);
 
+    saveBoardBtn?.addEventListener('click', handleSaveBoard);
+    loadBoardBtn?.addEventListener('click', handleLoadSavedBoard);
+    deleteBoardBtn?.addEventListener('click', handleDeleteSavedBoard);
+
     modePvpBtn.addEventListener('click', () => setGameMode('pvp'));
     modeAiBtn.addEventListener('click', () => setGameMode('ai'));
 
@@ -1050,8 +1271,20 @@
       soundIcon.textContent = soundEnabled ? '🔊' : '🔇';
     });
 
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+          console.error('SW registration failed:', err);
+        });
+      });
+    }
+
     window.addEventListener('resize', () => drawBoardSvgs());
-    window.onload = () => renderBoard();
+    window.onload = () => {
+      restoreActiveBoard();
+      refreshSavedBoardsDropdown();
+      renderBoard();
+    };
   </script>
 </body>
 </html>
