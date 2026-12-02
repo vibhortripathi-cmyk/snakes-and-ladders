@@ -421,6 +421,47 @@
       return copy;
     }
 
+    /**
+     * Enforces at most ONE snake starting in tiles 90..99,
+     * preferring 96..99 and dropping into tiles 1..20.
+     */
+    function enforceMaxOneHighSnake(snakeMap) {
+      const entries = Object.entries(snakeMap || {})
+        .map(([k, v]) => [Number(k), Number(v)])
+        .filter(([h, t]) =>
+          Number.isInteger(h) &&
+          Number.isInteger(t) &&
+          h >= 2 && h <= 99 &&
+          t >= 1 && t <= 99 &&
+          h > t
+        );
+
+      const highSnakes = entries.filter(([h]) => h >= 90 && h <= 99);
+      const otherSnakes = entries.filter(([h]) => h < 90);
+
+      const normalized = {};
+      otherSnakes.forEach(([h, t]) => {
+        normalized[h] = t;
+      });
+
+      if (highSnakes.length > 0) {
+        highSnakes.sort((a, b) => {
+          const aPref = a[0] >= 96 ? 1 : 0;
+          const bPref = b[0] >= 96 ? 1 : 0;
+          if (aPref !== bPref) return bPref - aPref;
+          return b[0] - a[0];
+        });
+
+        const [chosenHead, chosenTail] = highSnakes[0];
+        const safeDropTail = (chosenTail >= 1 && chosenTail <= 20 && !Object.values(normalized).includes(chosenTail))
+          ? chosenTail
+          : randInt(1, 20);
+        normalized[chosenHead] = safeDropTail;
+      }
+
+      return normalized;
+    }
+
     function sanitizeBoardMap(rawMap, isLadder) {
       const cleaned = {};
       if (!rawMap || typeof rawMap !== 'object') return cleaned;
@@ -433,7 +474,7 @@
         if (!isLadder && end >= start) return;
         cleaned[start] = end;
       });
-      return cleaned;
+      return isLadder ? cleaned : enforceMaxOneHighSnake(cleaned);
     }
 
     // Game State
@@ -453,7 +494,7 @@
     ];
 
     let ladders = { 4: 14, 9: 31, 20: 38, 28: 84, 51: 67, 63: 81, 71: 91 };
-    let snakes = { 17: 7, 54: 34, 62: 19, 87: 24, 93: 73, 95: 75, 99: 78 };
+    let snakes = enforceMaxOneHighSnake({ 17: 7, 36: 15, 54: 34, 62: 19, 76: 42, 87: 24, 98: 12 });
     const diceSymbols = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 
     // Elements
@@ -509,6 +550,7 @@
     const modalPlayAgainBtn = document.getElementById('modalPlayAgainBtn');
 
     function persistActiveBoard() {
+      snakes = enforceMaxOneHighSnake(snakes);
       try {
         localStorage.setItem(ACTIVE_BOARD_KEY, JSON.stringify({ ladders, snakes }));
       } catch (e) {}
@@ -523,7 +565,7 @@
         const restoredSnakes = sanitizeBoardMap(parsed?.snakes, false);
         if (Object.keys(restoredLadders).length > 0 && Object.keys(restoredSnakes).length > 0) {
           ladders = restoredLadders;
-          snakes = restoredSnakes;
+          snakes = enforceMaxOneHighSnake(restoredSnakes);
         }
       } catch (e) {}
     }
@@ -550,7 +592,8 @@
       boards.forEach((entry) => {
         const opt = document.createElement('option');
         opt.value = entry.id;
-        const sCount = Object.keys(entry.snakes || {}).length;
+        const cleanSnakes = enforceMaxOneHighSnake(entry.snakes || {});
+        const sCount = Object.keys(cleanSnakes).length;
         const lCount = Object.keys(entry.ladders || {}).length;
         opt.textContent = `${entry.name} (${sCount}S/${lCount}L)`;
         if (entry.id === selectedId) opt.selected = true;
@@ -559,12 +602,13 @@
     }
 
     function handleSaveBoard() {
+      const cleanSnakes = enforceMaxOneHighSnake(snakes);
       const boards = getSavedBoards();
       const customName = (boardNameInput?.value || '').trim();
       const entry = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: customName || `Board ${boards.length + 1}`,
-        snakes: { ...snakes },
+        snakes: { ...cleanSnakes },
         ladders: { ...ladders }
       };
       const updated = [entry, ...boards].slice(0, 25);
@@ -583,7 +627,7 @@
       if (!chosen) return;
 
       const nextLadders = sanitizeBoardMap(chosen.ladders, true);
-      const nextSnakes = sanitizeBoardMap(chosen.snakes, false);
+      const nextSnakes = enforceMaxOneHighSnake(sanitizeBoardMap(chosen.snakes, false));
       if (Object.keys(nextLadders).length === 0 || Object.keys(nextSnakes).length === 0) return;
 
       ladders = nextLadders;
@@ -813,6 +857,7 @@
     }
 
     function renderBoard() {
+      snakes = enforceMaxOneHighSnake(snakes);
       boardEl.innerHTML = '';
       
       for (let row = 9; row >= 0; row--) {
@@ -1246,7 +1291,7 @@
       }
 
       ladders = newLadders;
-      snakes = newSnakes;
+      snakes = enforceMaxOneHighSnake(newSnakes);
       persistActiveBoard();
       addLog('✨ Board swapped with spread snakes & ladders (max 1 in 90–100)!', 'ladder');
       renderBoard();
