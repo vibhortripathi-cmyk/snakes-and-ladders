@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dynamic-snake-ladder-v5';
+const CACHE_NAME = 'dynamic-snake-ladder-v6';
 const URLS_TO_CACHE = [
   './',
   './index.html',
